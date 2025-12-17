@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RF Signal Fingerprinting</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <!-- Plotly for Charts -->
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📡 RF Signal Fingerprinting</h1>
+            <p>Deep Learning-based Emitter Identification</p>
+        </header>
+
+        <div class="control-panel">
+            <div class="card">
+                <h3>Signal Generator</h3>
+                <div class="form-group">
+                    <label>True Device ID:</label>
+                    <select id="deviceId">
+                        <option value="0">Device 0</option>
+                        <option value="1">Device 1</option>
+                        <option value="2">Device 2</option>
+                        <option value="3">Device 3</option>
+                        <option value="4">Device 4</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>SNR (dB): <span id="snrVal">20</span></label>
+                    <input type="range" id="snrRange" min="-5" max="30" value="20" oninput="document.getElementById('snrVal').innerText = this.value">
+                </div>
+                <button onclick="generateAndClassify()">Generate & Classify</button>
+            </div>
+            
+            <div class="card result-card" id="resultCard" style="display: none;">
+                <h3>Classification Result</h3>
+                <div class="result-box">
+                    <p>Predicted Device: <span id="predId" class="highlight">--</span></p>
+                    <p>Confidence: <span id="confidence">--</span>%</p>
+                    <p id="matchStatus"></p>
+                </div>
+                <div id="probChart"></div>
+            </div>
+        </div>
+
+        <div class="viz-panel">
+            <div class="card">
+                <h3>I/Q Constellation Diagram</h3>
+                <div id="constellationChart"></div>
+            </div>
+            <div class="card">
+                <h3>Time Domain Signal (I & Q)</h3>
+                <div id="timeChart"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function generateAndClassify() {
+            const devId = document.getElementById('deviceId').value;
+            const snr = document.getElementById('snrRange').value;
+
+            try {
+                const response = await fetch('/predict', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ device_id: devId, snr: snr })
+                });
+                const data = await response.json();
+                
+                updateUI(data);
+            } catch (error) {
+                console.error("Error:", error);
+            }
+        }
+
+        function updateUI(data) {
+            document.getElementById('resultCard').style.display = 'block';
+            document.getElementById('predId').innerText = "Device " + data.predicted_id;
+            document.getElementById('confidence').innerText = (data.confidence * 100).toFixed(2);
+            
+            const matchEl = document.getElementById('matchStatus');
+            if (data.true_id === data.predicted_id) {
+                matchEl.innerText = "✅ Correct Identification";
+                matchEl.style.color = "lightgreen";
+            } else {
+                matchEl.innerText = "❌ Mismatch (True: Device " + data.true_id + ")";
+                matchEl.style.color = "salmon";
+            }
+
+            // Plot Probabilities
+            const devIds = [0, 1, 2, 3, 4].map(x => "Dev " + x);
+            Plotly.newPlot('probChart', [{
+                x: devIds,
+                y: data.probabilities,
+                type: 'bar',
+                marker: { color: data.probabilities.map((_, i) => i === data.predicted_id ? '#4CAF50' : '#888') }
+            }], { 
+                title: 'Class Probabilities', 
+                margin: { t: 30, b: 30, l: 30, r: 30 },
+                paper_bgcolor: 'rgba(0,0,0,0)',
+                plot_bgcolor: 'rgba(0,0,0,0)',
+                font: { color: '#fff' }
+            });
+
+            // Plot Constellation
+            Plotly.newPlot('constellationChart', [{
+                x: data.signal_i,
+                y: data.signal_q,
+                mode: 'markers',
+                type: 'scatter',
+                marker: { size: 5, opacity: 0.6, color: '#00bcd4' }
+            }], {
+                title: 'Constellation (I vs Q)',
+                xaxis: { title: 'In-Phase (I)', zeroline: true },
+                yaxis: { title: 'Quadrature (Q)', zeroline: true },
+                paper_bgcolor: 'rgba(0,0,0,0)',
+                plot_bgcolor: 'rgba(0,0,0,0)',
+                font: { color: '#fff' },
+                showlegend: false
+            });
+
+            // Plot Time Domain
+            Plotly.newPlot('timeChart', [
+                { y: data.signal_i, name: 'I', type: 'scatter', line: { color: '#ff9800' } },
+                { y: data.signal_q, name: 'Q', type: 'scatter', line: { color: '#2196f3' } }
+            ], {
+                title: 'Time Domain',
+                xaxis: { title: 'Sample Index' },
+                yaxis: { title: 'Amplitude' },
+                paper_bgcolor: 'rgba(0,0,0,0)',
+                plot_bgcolor: 'rgba(0,0,0,0)',
+                font: { color: '#fff' }
+            });
+        }
+    </script>
+</body>
+</html>
